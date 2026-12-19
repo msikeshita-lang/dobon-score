@@ -11,7 +11,7 @@
 <link rel="icon" href="./favicon.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
-<title>ドボン スコア表 v0.5</title>
+<title>ドボン スコア表 v0.6</title>
 <style>
   :root {
     --bg: #121418;
@@ -1137,6 +1137,68 @@
     transform: translateX(-50%) translateY(0);
   }
 
+  /* Shared URL Read-Only Viewer Mode */
+  #sharedViewerRoot {
+    max-width: 1120px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 14px 12px 32px;
+    display: none;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .sv-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .sv-title {
+    margin: 0;
+    font-size: 1.2rem;
+    font-weight: 800;
+  }
+
+  .sv-meta {
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    margin-top: 3px;
+  }
+
+  .sv-card {
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .sv-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .sv-card-head h2 {
+    margin: 0;
+    font-size: 1rem;
+  }
+
+  .sv-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
   @media (max-width: 640px) {
     header { padding: 8px 10px; }
     .brand h1 { font-size: 1.02rem; }
@@ -1154,7 +1216,7 @@
 <header>
   <div class="brand">
     <h1>ドボン スコア表</h1>
-    <span class="ver-badge">v0.5</span>
+    <span class="ver-badge">v0.6</span>
     <span class="game-title-badge" id="currentGameBadge" onclick="openGamesModal()" title="タップで試合切替"></span>
   </div>
   <div class="toolbar">
@@ -1331,11 +1393,13 @@
     </div>
     <div class="modal-footer" style="flex-wrap:wrap; justify-content:space-between;">
       <div style="display:flex; flex-wrap:wrap; gap:6px;">
-        <button onclick="exportViewerHTML()">🌐 配布用HTML</button>
-        <button onclick="exportResultImage()">🖼️ 結果＆グラフ画像</button>
+        <button class="primary" onclick="shareMatchURL()">🔗 共有URL</button>
+        <button onclick="exportViewerHTML()">🌐 配布HTML</button>
+        <button onclick="exportResultImage('all')">🖼️ 通算グラフ＆結果画像</button>
+        <button onclick="exportAllSetsCombinedImage()">🖼️ 全セットまとめ画像</button>
         <button onclick="exportSetTableImage()">🖼️ 現在セット表画像</button>
       </div>
-      <button class="primary" onclick="closeModal('resultModal')">閉じる</button>
+      <button onclick="closeModal('resultModal')">閉じる</button>
     </div>
   </div>
 </div>
@@ -1426,12 +1490,18 @@
         データはブラウザに自動保存されています。別端末への引継ぎやバックアップには以下の出力・復元をご利用ください。
       </p>
 
-      <div class="section-title">配布用ビューアー・画像出力</div>
-      <button class="primary" onclick="exportViewerHTML()">🌐 結果配布用HTML（閲覧専用ビューアー）</button>
+      <div class="section-title">配布用ビューアー（スマホ・PC共有）</div>
+      <button class="primary" onclick="shareMatchURL()">🔗 スマホ閲覧用 共有URLをコピー</button>
+      <button onclick="exportViewerHTML()">🌐 結果配布用HTML（閲覧専用ファイル）</button>
+
+      <div class="section-title">画像出力（PNG）</div>
       <div class="io-grid">
-        <button onclick="exportSetTableImage()">🖼️ 現在セット表を画像保存</button>
-        <button onclick="exportResultImage()">🖼️ 結果＆グラフを画像保存</button>
+        <button onclick="exportSetTableImage()">🖼️ 現在セット表</button>
+        <button onclick="exportAllSetsCombinedImage()">🖼️ 全セットまとめ（縦長1枚）</button>
+        <button onclick="exportAllSetsSeparateImages()">🖼️ 全セット個別（セットごと）</button>
+        <button onclick="exportResultImage('all')">🖼️ 通算グラフ＆結果表</button>
       </div>
+      <button class="small" onclick="exportResultImage()">🖼️ 表示中設定のままグラフ＆結果表</button>
 
       <div class="section-title">CSV出力（Excel対応）</div>
       <button onclick="exportCSV()">📊 スコア表をCSVダウンロード</button>
@@ -1483,12 +1553,15 @@
   </div>
 </div>
 
+<!-- Shared URL Read-Only Viewer Container -->
+<div id="sharedViewerRoot"></div>
+
 <input type="file" id="jsonFileInput" accept=".json,application/json" style="display:none;">
 <div class="toast" id="toast"></div>
 
 <script>
 (() => {
-  const APP_VERSION = '0.5';
+  const APP_VERSION = '0.6';
   const STORAGE_SETTINGS_KEY = 'dobon_app_settings_v1';
   const STORAGE_MATCH_KEY = 'dobon_app_match_v1';
   const STORAGE_MATCHES_KEY = 'dobon_app_matches_v1';
@@ -2823,6 +2896,7 @@
         <div class="game-item-actions">
           ${!isActive ? `<button class="small primary" onclick="switchGame('${g.id}')">切替</button>` : ''}
           <button class="small" onclick="renameGame('${g.id}')">名前変更</button>
+          <button class="small" onclick="exportGameShareURLById('${g.id}')">共有URL</button>
           <button class="small" onclick="exportGameHTMLById('${g.id}')">配布HTML</button>
           <button class="small" onclick="exportGameCSVById('${g.id}')">CSV出力</button>
           <button class="small" onclick="exportGameJSONById('${g.id}')">JSON出力</button>
@@ -2891,6 +2965,11 @@
   window.exportGameHTMLById = function(gid) {
     const found = matchesStore.matches.find(g => g.id === gid);
     if (found) exportViewerHTML(found);
+  };
+
+  window.exportGameShareURLById = function(gid) {
+    const found = matchesStore.matches.find(g => g.id === gid);
+    if (found) shareMatchURL(found);
   };
 
   // ===== Export Standalone Viewer HTML (Read-Only) =====
@@ -3111,102 +3190,58 @@ render();
     document.body.removeChild(a);
   }
 
-  window.exportSetTableImage = function() {
-    if (match.players.length === 0) {
-      showToast('参加者がいません');
-      return;
-    }
-    const curSet = match.sets[match.currentSetIdx];
-    const { setTotals, setPlayed, setRanks, grandTotals, ranks, stats } = calcStats();
-    const pal = getThemePalette();
+  function drawSetTableSection(ctx, targetMatch, setIdx, x0, y0, pal, dims) {
+    const curSet = targetMatch.sets[setIdx];
+    const { setTotals, setPlayed, setRanks, grandTotals, ranks, stats } = calcStats(targetMatch, setIdx);
+    const { nameW, cellW, subW, totW, headRowH, rowH } = dims;
     const roundsCount = curSet.rounds.length;
-
-    const pad = 24;
-    const headerH = 58;
-    const nameW = 180;
-    const cellW = 74;
-    const subW = 76;
-    const totW = 86;
-    const headRowH = 38;
-    const rowH = 48;
-
-    const W = pad * 2 + nameW + roundsCount * cellW + subW + totW;
-    const H = pad * 2 + headerH + headRowH + match.players.length * rowH + 16;
-
-    const scale = 2;
-    const canvas = document.createElement('canvas');
-    canvas.width = W * scale;
-    canvas.height = H * scale;
-    const ctx = canvas.getContext('2d');
-    ctx.scale(scale, scale);
-
-    ctx.fillStyle = pal.bg;
-    ctx.fillRect(0, 0, W, H);
-
-    // Title
-    ctx.fillStyle = pal.text;
-    ctx.font = 'bold 20px sans-serif';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(`${match.title || '試合'} - ${curSet.name}`, pad, pad + 18);
-
-    ctx.fillStyle = pal.muted;
-    ctx.font = '12px sans-serif';
-    ctx.fillText(`出力: ${formatShortDate(new Date().toISOString())}  ※左の順位は${curSet.name}順位 / 右端下段は総合順位`, pad, pad + 40);
-
-    const startY = pad + headerH;
-    const tableW = W - pad * 2;
+    const tableW = nameW + roundsCount * cellW + subW + totW;
+    const bodyH = headRowH + targetMatch.players.length * rowH;
 
     // Header row
     ctx.fillStyle = pal.card;
-    ctx.fillRect(pad, startY, tableW, headRowH);
-
+    ctx.fillRect(x0, y0, tableW, headRowH);
     ctx.strokeStyle = pal.border;
     ctx.lineWidth = 1;
-    ctx.strokeRect(pad, startY, tableW, headRowH + match.players.length * rowH);
+    ctx.strokeRect(x0, y0, tableW, bodyH);
 
     ctx.fillStyle = pal.muted;
     ctx.font = 'bold 13px sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText('プレイヤー（セット順位）', pad + 10, startY + headRowH / 2);
+    ctx.textBaseline = 'middle';
+    ctx.fillText('プレイヤー（セット順位）', x0 + 10, y0 + headRowH / 2);
 
     ctx.textAlign = 'center';
     for (let i = 0; i < roundsCount; i++) {
-      const cx = pad + nameW + i * cellW + cellW / 2;
-      ctx.fillText(`${i + 1}回`, cx, startY + headRowH / 2);
+      ctx.fillText(`${i + 1}回`, x0 + nameW + i * cellW + cellW / 2, y0 + headRowH / 2);
     }
     ctx.fillStyle = pal.text;
-    ctx.fillText('小計', pad + nameW + roundsCount * cellW + subW / 2, startY + headRowH / 2);
+    ctx.fillText('小計', x0 + nameW + roundsCount * cellW + subW / 2, y0 + headRowH / 2);
     ctx.fillStyle = pal.accent;
-    ctx.fillText('通算', pad + nameW + roundsCount * cellW + subW + totW / 2, startY + headRowH / 2);
+    ctx.fillText('通算', x0 + nameW + roundsCount * cellW + subW + totW / 2, y0 + headRowH / 2);
 
-    // Player rows
-    match.players.forEach((p, idx) => {
-      const y = startY + headRowH + idx * rowH;
-
-      // Row bg
+    targetMatch.players.forEach((p, idx) => {
+      const y = y0 + headRowH + idx * rowH;
       ctx.fillStyle = pal.elev;
-      ctx.fillRect(pad, y, tableW, rowH);
+      ctx.fillRect(x0, y, tableW, rowH);
 
-      // Player column
       ctx.fillStyle = pal.card;
-      ctx.fillRect(pad, y, nameW, rowH);
+      ctx.fillRect(x0, y, nameW, rowH);
 
       const srk = setRanks[p.id];
       const rkTxt = srk === '-' ? '-' : `${srk}位`;
       ctx.fillStyle = srk === 1 ? pal.gold : pal.muted;
       ctx.font = 'bold 12px sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText(rkTxt, pad + 10, y + rowH / 2);
+      ctx.fillText(rkTxt, x0 + 10, y + rowH / 2);
 
       ctx.fillStyle = pal.text;
       ctx.font = 'bold 14px sans-serif';
       const dispName = p.name.length > 9 ? p.name.slice(0, 9) + '…' : p.name;
-      ctx.fillText(dispName, pad + 48, y + rowH / 2);
+      ctx.fillText(dispName, x0 + 48, y + rowH / 2);
 
-      // Score cells
       curSet.rounds.forEach((r, rIdx) => {
-        const x = pad + nameW + rIdx * cellW;
+        const x = x0 + nameW + rIdx * cellW;
         const c = r.scores[p.id];
         let bg = null;
         let fg = pal.text;
@@ -3251,8 +3286,7 @@ render();
         }
       });
 
-      // Subtotal
-      const subX = pad + nameW + roundsCount * cellW;
+      const subX = x0 + nameW + roundsCount * cellW;
       ctx.fillStyle = pal.card;
       ctx.fillRect(subX, y, subW, rowH);
       ctx.fillStyle = pal.text;
@@ -3260,7 +3294,6 @@ render();
       ctx.textAlign = 'center';
       ctx.fillText(setPlayed[p.id] > 0 ? String(setTotals[p.id]) : '-', subX + subW / 2, y + rowH / 2);
 
-      // Grand Total + Overall Rank
       const totX = subX + subW;
       ctx.fillStyle = pal.elev;
       ctx.fillRect(totX, y, totW, rowH);
@@ -3275,43 +3308,224 @@ render();
         ctx.fillText(`総合${grk}位`, totX + totW / 2, y + rowH / 2 + 11);
       }
 
-      // Horizontal border
       ctx.strokeStyle = pal.border;
+      ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(pad, y);
-      ctx.lineTo(pad + tableW, y);
+      ctx.moveTo(x0, y);
+      ctx.lineTo(x0 + tableW, y);
       ctx.stroke();
     });
 
-    // Vertical grid lines
     ctx.strokeStyle = pal.border;
+    ctx.lineWidth = 1;
     for (let i = 0; i <= roundsCount; i++) {
-      const vx = pad + nameW + i * cellW;
+      const vx = x0 + nameW + i * cellW;
       ctx.beginPath();
-      ctx.moveTo(vx, startY);
-      ctx.lineTo(vx, startY + headRowH + match.players.length * rowH);
+      ctx.moveTo(vx, y0);
+      ctx.lineTo(vx, y0 + bodyH);
       ctx.stroke();
     }
-    const totLineX = pad + nameW + roundsCount * cellW + subW;
+    const totLineX = x0 + nameW + roundsCount * cellW + subW;
     ctx.strokeStyle = pal.accent;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(totLineX, startY);
-    ctx.lineTo(totLineX, startY + headRowH + match.players.length * rowH);
+    ctx.moveTo(totLineX, y0);
+    ctx.lineTo(totLineX, y0 + bodyH);
     ctx.stroke();
+    ctx.lineWidth = 1;
+
+    return bodyH;
+  }
+
+  window.exportSetTableImage = function(setIdxOverride = null, silent = false) {
+    if (match.players.length === 0) {
+      if (!silent) showToast('参加者がいません');
+      return;
+    }
+    const sIdx = typeof setIdxOverride === 'number' ? setIdxOverride : match.currentSetIdx;
+    const curSet = match.sets[sIdx];
+    const pal = getThemePalette();
+    const dims = { nameW: 180, cellW: 74, subW: 76, totW: 86, headRowH: 38, rowH: 48 };
+    const roundsCount = curSet.rounds.length;
+    const pad = 24;
+    const headerH = 58;
+    const W = pad * 2 + dims.nameW + roundsCount * dims.cellW + dims.subW + dims.totW;
+    const H = pad * 2 + headerH + dims.headRowH + match.players.length * dims.rowH + 16;
+
+    const scale = 2;
+    const canvas = document.createElement('canvas');
+    canvas.width = W * scale;
+    canvas.height = H * scale;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(scale, scale);
+
+    ctx.fillStyle = pal.bg;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.fillStyle = pal.text;
+    ctx.font = 'bold 20px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`${match.title || '試合'} - ${curSet.name}`, pad, pad + 18);
+
+    ctx.fillStyle = pal.muted;
+    ctx.font = '12px sans-serif';
+    ctx.fillText(`出力: ${formatShortDate(new Date().toISOString())}  ※左の順位は${curSet.name}順位 / 右端下段は総合順位`, pad, pad + 40);
+
+    drawSetTableSection(ctx, match, sIdx, pad, pad + headerH, pal, dims);
 
     downloadCanvasPng(canvas, `dobon_${safeFilePart(match.title)}_${safeFilePart(curSet.name)}_${timestampStr()}.png`);
-    showToast(`${curSet.name}のスコア表画像を保存しました`);
+    if (!silent) showToast(`${curSet.name}のスコア表画像を保存しました`);
   };
 
-  window.exportResultImage = function() {
+  window.exportAllSetsSeparateImages = function() {
     if (match.players.length === 0) {
       showToast('参加者がいません');
       return;
     }
+    const count = match.sets.length;
+    showToast(`全${count}セットの画像を順番に保存します...`);
+    match.sets.forEach((_, idx) => {
+      setTimeout(() => {
+        exportSetTableImage(idx, true);
+        if (idx === count - 1) {
+          showToast(`全${count}セットの個別画像を保存しました`);
+        }
+      }, idx * 380);
+    });
+  };
+
+  window.exportAllSetsCombinedImage = function() {
+    if (match.players.length === 0) {
+      showToast('参加者がいません');
+      return;
+    }
+    const pal = getThemePalette();
+    const dims = { nameW: 180, cellW: 74, subW: 76, totW: 86, headRowH: 38, rowH: 48 };
+    const maxRounds = Math.max(...match.sets.map(s => s.rounds.length), 1);
+    const pad = 24;
+    const topHeaderH = 60;
+    const setLabelH = 28;
+    const setGap = 22;
+    const setTableH = dims.headRowH + match.players.length * dims.rowH;
+    const rankHeadH = 34;
+    const rankRowH = 38;
+    const { sorted, grandTotals, ranks, stats, leaderScore } = calcStats();
+    const rankBlockH = 32 + rankHeadH + sorted.length * rankRowH;
+
+    const W = Math.max(820, pad * 2 + dims.nameW + maxRounds * dims.cellW + dims.subW + dims.totW);
+    const H = pad * 2 + topHeaderH + match.sets.length * (setLabelH + setTableH + setGap) + rankBlockH + 16;
+
+    const scale = H > 3600 ? 1.5 : 2;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(W * scale);
+    canvas.height = Math.round(H * scale);
+    const ctx = canvas.getContext('2d');
+    ctx.scale(scale, scale);
+
+    ctx.fillStyle = pal.bg;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.fillStyle = pal.text;
+    ctx.font = 'bold 22px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`🃏 ${match.title || '試合'} - 全${match.sets.length}セットまとめ`, pad, pad + 18);
+
+    ctx.fillStyle = pal.muted;
+    ctx.font = '12px sans-serif';
+    ctx.fillText(`出力: ${formatShortDate(new Date().toISOString())} ｜ 参加: ${match.players.length}人`, pad, pad + 42);
+
+    let curY = pad + topHeaderH;
+    match.sets.forEach((s, idx) => {
+      ctx.fillStyle = pal.accent;
+      ctx.font = 'bold 15px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(`■ ${s.name}`, pad, curY + 12);
+      curY += setLabelH;
+      const drawnH = drawSetTableSection(ctx, match, idx, pad, curY, pal, dims);
+      curY += drawnH + setGap;
+    });
+
+    // Grand Ranking Summary at bottom
+    ctx.fillStyle = pal.text;
+    ctx.font = 'bold 16px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('🏆 通算結果ランキング', pad, curY + 14);
+    curY += 32;
+
+    const cols = [
+      { label: '順位', w: 80, align: 'center' },
+      { label: 'プレイヤー', w: 220, align: 'left' },
+      { label: '通算点', w: 100, align: 'center' },
+      { label: '1位差', w: 96, align: 'center' },
+      { label: 'ドボン', w: 84, align: 'center' },
+      { label: '返し', w: 84, align: 'center' },
+      { label: `被弾(×${settings.mult2}/×${settings.mult4})`, w: 108, align: 'center' }
+    ];
+    const tblW = cols.reduce((a, c) => a + c.w, 0);
+    const tblH = rankHeadH + sorted.length * rankRowH;
+
+    ctx.fillStyle = pal.card;
+    ctx.fillRect(pad, curY, tblW, rankHeadH);
+    ctx.strokeStyle = pal.border;
+    ctx.strokeRect(pad, curY, tblW, tblH);
+
+    let cx = pad;
+    ctx.fillStyle = pal.muted;
+    ctx.font = 'bold 12px sans-serif';
+    cols.forEach(col => {
+      ctx.textAlign = col.align;
+      ctx.fillText(col.label, col.align === 'left' ? cx + 10 : cx + col.w / 2, curY + rankHeadH / 2);
+      cx += col.w;
+    });
+
+    sorted.forEach((p, idx) => {
+      const y = curY + rankHeadH + idx * rankRowH;
+      const rk = ranks[p.id];
+      const played = stats[p.id].played > 0;
+      ctx.fillStyle = rk === 1 ? 'rgba(251, 191, 36, 0.12)' : pal.elev;
+      ctx.fillRect(pad, y, tblW, rankRowH);
+      ctx.strokeStyle = pal.border;
+      ctx.beginPath();
+      ctx.moveTo(pad, y);
+      ctx.lineTo(pad + tblW, y);
+      ctx.stroke();
+
+      const diff = grandTotals[p.id] - leaderScore;
+      const diffTxt = !played ? '-' : (diff === 0 ? 'TOP' : `+${diff}`);
+      const vals = [
+        { t: rk === '-' ? '-' : `${rk}位`, col: rk === 1 ? pal.gold : pal.text, bold: true },
+        { t: p.name.length > 13 ? p.name.slice(0, 13) + '…' : p.name, col: pal.text, bold: true },
+        { t: played ? String(grandTotals[p.id]) : '-', col: pal.text, bold: true },
+        { t: diffTxt, col: pal.muted, bold: false },
+        { t: String(stats[p.id].dobon), col: pal.green, bold: true },
+        { t: String(stats[p.id].kaeshi), col: pal.cyan, bold: true },
+        { t: `${stats[p.id].hit2} / ${stats[p.id].hit4}`, col: pal.text, bold: false }
+      ];
+      let rx = pad;
+      vals.forEach((v, ci) => {
+        ctx.fillStyle = v.col;
+        ctx.font = (v.bold ? 'bold ' : '') + '14px sans-serif';
+        ctx.textAlign = cols[ci].align;
+        ctx.fillText(v.t, cols[ci].align === 'left' ? rx + 10 : rx + cols[ci].w / 2, y + rankRowH / 2);
+        rx += cols[ci].w;
+      });
+    });
+
+    downloadCanvasPng(canvas, `dobon_${safeFilePart(match.title)}_allsets_${timestampStr()}.png`);
+    showToast(`全${match.sets.length}セットまとめ画像を保存しました`);
+  };
+
+  window.exportResultImage = function(forceScope = null) {
+    if (match.players.length === 0) {
+      showToast('参加者がいません');
+      return;
+    }
+    const useScope = (forceScope === 'all' || forceScope === 'set') ? forceScope : chartScope;
     const { sorted, grandTotals, setTotals, setPlayed, ranks, stats, leaderScore } = calcStats();
     const pal = getThemePalette();
-    const chartRes = buildChartData(match, chartScope, chartAxis);
+    const chartRes = buildChartData(match, useScope, chartAxis);
 
     const pad = 24;
     const W = 820;
@@ -3333,14 +3547,13 @@ render();
       ctx.fillStyle = pal.bg;
       ctx.fillRect(0, 0, W, H);
 
-      // Header
       ctx.fillStyle = pal.text;
       ctx.font = 'bold 21px sans-serif';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillText(`🏆 ${match.title || '試合'} - 結果ランキング＆推移`, pad, pad + 18);
 
-      const scopeLbl = chartScope === 'all' ? '全セット通算' : match.sets[match.currentSetIdx].name;
+      const scopeLbl = useScope === 'all' ? `全${match.sets.length}セット通算` : match.sets[match.currentSetIdx].name;
       const axisLbl = chartAxis === 'rank' ? '順位軸(1位が上)' : '通常軸';
       ctx.fillStyle = pal.muted;
       ctx.font = '12px sans-serif';
@@ -3348,7 +3561,6 @@ render();
 
       let curY = pad + headerH;
 
-      // Chart section
       if (chartImg && !chartRes.empty) {
         ctx.fillStyle = pal.card;
         ctx.fillRect(pad, curY, W - pad * 2, chartBoxH);
@@ -3356,7 +3568,6 @@ render();
         ctx.strokeRect(pad, curY, W - pad * 2, chartBoxH);
         ctx.drawImage(chartImg, pad + 16, curY + 8, 740, 310);
 
-        // Legend inside chart box
         let lx = pad + 18;
         const ly = curY + 336;
         ctx.font = 'bold 12px sans-serif';
@@ -3375,7 +3586,6 @@ render();
         curY += chartBoxH + 18;
       }
 
-      // Ranking Table Title
       ctx.fillStyle = pal.muted;
       ctx.font = 'bold 13px sans-serif';
       ctx.textAlign = 'left';
@@ -3394,7 +3604,6 @@ render();
       ];
       const tblW = cols.reduce((a, c) => a + c.w, 0);
 
-      // Table Header
       ctx.fillStyle = pal.card;
       ctx.fillRect(pad, curY, tblW, tblHeaderH);
       ctx.strokeStyle = pal.border;
@@ -3409,7 +3618,6 @@ render();
         cx += col.w;
       });
 
-      // Table Rows
       sorted.forEach((p, idx) => {
         const y = curY + tblHeaderH + idx * rowH;
         const rk = ranks[p.id];
@@ -3447,8 +3655,9 @@ render();
         });
       });
 
-      downloadCanvasPng(canvas, `dobon_result_${safeFilePart(match.title)}_${timestampStr()}.png`);
-      showToast('結果表＆グラフの画像を保存しました');
+      const suffix = useScope === 'all' ? 'result_all' : 'result';
+      downloadCanvasPng(canvas, `dobon_${suffix}_${safeFilePart(match.title)}_${timestampStr()}.png`);
+      showToast(useScope === 'all' ? '全セット通算グラフ＆結果画像を保存しました' : '結果表＆グラフの画像を保存しました');
     };
 
     if (chartRes.empty) {
@@ -3534,8 +3743,407 @@ render();
     if (btn) btn.style.display = 'none';
   };
 
+  // ===== Shared URL Compression & Read-Only Viewer Mode =====
+  const TAG_TO_CODE = { normal: 'n', dobon: 'd', kaeshi: 'k', hit2: '2', hit4: '4', zero: 'z', absent: 'a' };
+  const CODE_TO_TAG = { n: 'normal', d: 'dobon', k: 'kaeshi', '2': 'hit2', '4': 'hit4', z: 'zero', a: 'absent' };
+  let sharedViewState = null; // { match, mult2, mult4, setIdx, scope, axis }
+
+  function bytesToBase64Url(bytes) {
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  }
+
+  function base64UrlToBytes(b64u) {
+    let b64 = b64u.replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4) b64 += '=';
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  async function compressTextToToken(text) {
+    const rawBytes = new TextEncoder().encode(text);
+    if (typeof CompressionStream !== 'undefined') {
+      try {
+        const cs = new CompressionStream('deflate-raw');
+        const writer = cs.writable.getWriter();
+        writer.write(rawBytes);
+        writer.close();
+        const buf = await new Response(cs.readable).arrayBuffer();
+        return 'z.' + bytesToBase64Url(new Uint8Array(buf));
+      } catch (e) {}
+    }
+    return 'r.' + bytesToBase64Url(rawBytes);
+  }
+
+  async function decompressTokenToText(token) {
+    if (token.startsWith('z.')) {
+      if (typeof DecompressionStream === 'undefined') {
+        throw new Error('お使いのブラウザは共有URLの解凍に対応していません');
+      }
+      const bytes = base64UrlToBytes(token.slice(2));
+      const ds = new DecompressionStream('deflate-raw');
+      const writer = ds.writable.getWriter();
+      writer.write(bytes);
+      writer.close();
+      const buf = await new Response(ds.readable).arrayBuffer();
+      return new TextDecoder().decode(buf);
+    }
+    if (token.startsWith('r.')) {
+      return new TextDecoder().decode(base64UrlToBytes(token.slice(2)));
+    }
+    throw new Error('共有URLの形式が正しくありません');
+  }
+
+  function packMatchForShare(m) {
+    return {
+      v: 1,
+      t: m.title || '試合',
+      c: m.createdAt || new Date().toISOString(),
+      m2: settings.mult2,
+      m4: settings.mult4,
+      p: m.players.map(pl => pl.name),
+      s: m.sets.map(st => [
+        st.name,
+        st.rounds.map(r => m.players.map(pl => {
+          const cell = r.scores[pl.id];
+          if (!cell) return null;
+          if (cell.tag === 'absent') return 'a';
+          const code = TAG_TO_CODE[cell.tag || 'normal'] || 'n';
+          return code === 'n' ? cell.val : [cell.val, code];
+        }))
+      ])
+    };
+  }
+
+  function unpackMatchFromShare(packed) {
+    if (!packed || !Array.isArray(packed.p) || !Array.isArray(packed.s)) {
+      throw new Error('共有データが破損しています');
+    }
+    const players = packed.p.map((name, idx) => ({
+      id: 'sp_' + idx,
+      name: String(name),
+      paused: false
+    }));
+    const sets = packed.s.map((stArr, sIdx) => {
+      const sName = String(stArr[0] || `第${sIdx + 1}セット`);
+      const roundsRaw = Array.isArray(stArr[1]) ? stArr[1] : [];
+      const rounds = roundsRaw.map(rArr => {
+        const scores = {};
+        players.forEach((pl, pIdx) => {
+          const item = rArr[pIdx];
+          if (item === null || item === undefined) {
+            scores[pl.id] = null;
+          } else if (item === 'a') {
+            scores[pl.id] = { val: null, tag: 'absent' };
+          } else if (typeof item === 'number') {
+            scores[pl.id] = { val: item, tag: 'normal' };
+          } else if (Array.isArray(item)) {
+            scores[pl.id] = { val: Number(item[0]), tag: CODE_TO_TAG[item[1]] || 'normal' };
+          } else {
+            scores[pl.id] = null;
+          }
+        });
+        return { scores };
+      });
+      return { id: 'sset_' + sIdx, name: sName, rounds };
+    });
+    return {
+      match: {
+        id: 'shared_' + Date.now().toString(36),
+        title: String(packed.t || '共有された試合'),
+        version: APP_VERSION,
+        createdAt: packed.c || new Date().toISOString(),
+        players,
+        currentSetIdx: 0,
+        sets
+      },
+      mult2: Number(packed.m2) || settings.mult2,
+      mult4: Number(packed.m4) || settings.mult4
+    };
+  }
+
+  window.shareMatchURL = async function(targetMatch) {
+    if (location.protocol === 'file:') {
+      alert('PC内のHTMLファイルを直接開いている状態（file://）では共有URLを作成できません。\nNetlify や GitHub Pages 等に公開したURLからご利用ください。\n※従来の「配布用HTML」や「画像出力」はそのまま利用できます。');
+      return;
+    }
+    const m = (targetMatch && Array.isArray(targetMatch.sets)) ? targetMatch : match;
+    try {
+      const packedJson = JSON.stringify(packMatchForShare(m));
+      const token = await compressTextToToken(packedJson);
+      const baseUrl = location.href.split('#')[0];
+      const url = `${baseUrl}#view=${token}`;
+
+      if (url.length > 6000) {
+        alert(`注意：試合データが大きいため共有URLが長くなっています（${url.length}文字）。\nチャットアプリで途切れる場合は、画像出力や配布用HTMLのご利用をおすすめします。`);
+      }
+
+      let copied = false;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        try {
+          await navigator.clipboard.writeText(url);
+          copied = true;
+        } catch (e) {}
+      }
+      if (!copied) {
+        const ta = document.createElement('textarea');
+        ta.value = url;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { copied = document.execCommand('copy'); } catch (e) {}
+        document.body.removeChild(ta);
+      }
+
+      if (copied) {
+        showToast(`共有URLをコピーしました（${url.length}文字）`);
+      } else {
+        prompt('以下の共有URLをコピーして送ってください', url);
+      }
+    } catch (err) {
+      alert('共有URLの作成に失敗しました: ' + err.message);
+    }
+  };
+
+  function toggleAppChromeForSharedViewer(isViewer) {
+    const header = document.querySelector('header');
+    const setBar = document.getElementById('setBar');
+    const mainEl = document.querySelector('main');
+    const svRoot = document.getElementById('sharedViewerRoot');
+    if (header) header.style.display = isViewer ? 'none' : '';
+    if (setBar) setBar.style.display = isViewer ? 'none' : '';
+    if (mainEl) mainEl.style.display = isViewer ? 'none' : '';
+    if (svRoot) svRoot.style.display = isViewer ? 'flex' : 'none';
+  }
+
+  function renderSharedViewer() {
+    if (!sharedViewState) return;
+    const root = document.getElementById('sharedViewerRoot');
+    const { match: sm, mult2, mult4, setIdx, scope, axis } = sharedViewState;
+    sm.currentSetIdx = setIdx;
+    const st = calcStats(sm, setIdx);
+    const curSet = sm.sets[setIdx];
+
+    const prevMult2 = settings.mult2;
+    const prevMult4 = settings.mult4;
+    settings.mult2 = mult2;
+    settings.mult4 = mult4;
+    const chartRes = buildChartData(sm, scope, axis);
+
+    // Ranking Table HTML
+    let rankRows = '';
+    st.sorted.forEach(p => {
+      const rk = st.ranks[p.id];
+      const played = st.stats[p.id].played > 0;
+      const medal = rk === 1 ? '🥇 1位' : (rk === 2 ? '🥈 2位' : (rk === 3 ? '🥉 3位' : (rk === '-' ? '-' : `${rk}位`)));
+      const diff = st.grandTotals[p.id] - st.leaderScore;
+      const diffTxt = !played ? '-' : (diff === 0 ? 'TOP' : `+${diff}`);
+      const ps = st.stats[p.id];
+      rankRows += `<tr class="${rk === 1 ? 'top-1' : ''}">
+        <td><strong>${medal}</strong></td>
+        <td class="name-col">${escapeHtml(p.name)}</td>
+        <td><strong>${played ? st.grandTotals[p.id] : '-'}</strong></td>
+        <td>${diffTxt}</td>
+        <td>${st.setPlayed[p.id] > 0 ? st.setTotals[p.id] : '-'}</td>
+        <td style="color:var(--green); font-weight:700;">${ps.dobon}</td>
+        <td style="color:var(--cyan); font-weight:700;">${ps.kaeshi}</td>
+        <td>${ps.hit2} / ${ps.hit4}</td>
+      </tr>`;
+    });
+
+    // Score Table HTML
+    let scoreHead = `<th class="col-player-head">プレイヤー（セット順位）</th>`;
+    curSet.rounds.forEach((_, i) => { scoreHead += `<th>${i + 1}回</th>`; });
+    scoreHead += `<th class="col-sub-head">小計</th><th class="col-tot-head">通算</th>`;
+
+    let scoreRows = '';
+    sm.players.forEach(p => {
+      const srk = st.setRanks[p.id];
+      const grk = st.ranks[p.id];
+      scoreRows += `<tr><th class="col-player" style="cursor:default;">
+        <div class="player-row-top">
+          <span class="rank-pill ${srk === 1 ? 'rank-1' : ''}">${srk === '-' ? '-' : `${srk}位`}</span>
+          <span class="player-name">${escapeHtml(p.name)}</span>
+        </div>
+      </th>`;
+      curSet.rounds.forEach(r => {
+        const c = r.scores[p.id];
+        if (!c) {
+          scoreRows += `<td class="score-cell cell-empty" style="cursor:default;"><div class="cell-inner">・</div></td>`;
+        } else if (c.tag === 'absent') {
+          scoreRows += `<td class="score-cell tag-absent" style="cursor:default;"><div class="cell-inner"><span class="cell-val">-</span><span class="cell-tag">不参加</span></div></td>`;
+        } else {
+          let cls = `score-cell tag-${c.tag || 'normal'} `;
+          if (typeof c.val === 'number') {
+            if (c.val >= 200) cls += 'hi-200 ';
+            else if (c.val >= 150) cls += 'hi-150 ';
+            else if (c.val >= 100) cls += 'hi-100 ';
+          }
+          const tl = getTagLabel(c.tag);
+          scoreRows += `<td class="${cls}" style="cursor:default;"><div class="cell-inner"><span class="cell-val">${c.val}</span>${tl ? `<span class="cell-tag">${tl}</span>` : ''}</div></td>`;
+        }
+      });
+      const subDisp = st.setPlayed[p.id] > 0 ? st.setTotals[p.id] : '-';
+      const totDisp = st.stats[p.id].played > 0 ? st.grandTotals[p.id] : '-';
+      const grkDisp = grk === '-' ? '' : `<span class="total-rank-sub ${grk === 1 ? 'is-top' : ''}">総合${grk}位</span>`;
+      scoreRows += `<td class="col-subtotal">${subDisp}</td><td class="col-total"><div class="total-cell-inner"><span>${totDisp}</span>${grkDisp}</div></td></tr>`;
+    });
+
+    settings.mult2 = prevMult2;
+    settings.mult4 = prevMult4;
+
+    const setTabsHtml = sm.sets.map((s, idx) =>
+      `<button class="set-tab ${idx === setIdx ? 'active' : ''}" onclick="svSelectSet(${idx})">${escapeHtml(s.name)}</button>`
+    ).join('');
+
+    const legendHtml = chartRes.empty ? '' : chartRes.series.map(s =>
+      `<span class="chart-legend-item"><i class="chart-swatch" style="background:${s.color}"></i><span>${escapeHtml(s.player.name)} (${s.pts[s.pts.length - 1]})</span></span>`
+    ).join('');
+
+    root.innerHTML = `
+      <div class="sv-header">
+        <div>
+          <h1 class="sv-title">🃏 ${escapeHtml(sm.title)}（閲覧専用ビューアー）</h1>
+          <div class="sv-meta">試合日時: ${formatShortDate(sm.createdAt)} ｜ ${sm.players.length}人 ｜ 全${sm.sets.length}セット</div>
+        </div>
+        <div class="toolbar">
+          <button class="primary" onclick="importSharedMatchToApp()">📥 アプリに取り込む</button>
+          <button onclick="exitSharedViewer()">← スコア表へ</button>
+          <button onclick="toggleSharedTheme()">${settings.theme === 'dark' ? '☀️' : '🌙'}</button>
+        </div>
+      </div>
+
+      <div class="sv-card">
+        <div class="sv-card-head"><h2>🏆 通算結果ランキング</h2></div>
+        <div class="result-table-wrap">
+          <table class="result-table">
+            <thead><tr>
+              <th>順位</th><th style="text-align:left;">プレイヤー</th><th>通算点</th><th>1位差</th>
+              <th>${escapeHtml(curSet.name)}</th><th>ドボン</th><th>返し</th><th>被弾(×${mult2}/×${mult4})</th>
+            </tr></thead>
+            <tbody>${rankRows}</tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="sv-card">
+        <div class="sv-card-head">
+          <h2>📈 スコア推移グラフ</h2>
+          <div class="chart-controls">
+            <div class="seg-group">
+              <button class="seg-btn ${scope === 'set' ? 'active' : ''}" onclick="svSetScope('set')">選択中セット</button>
+              <button class="seg-btn ${scope === 'all' ? 'active' : ''}" onclick="svSetScope('all')">全セット通算</button>
+            </div>
+            <div class="seg-group">
+              <button class="seg-btn ${axis === 'normal' ? 'active' : ''}" onclick="svSetAxis('normal')">通常軸</button>
+              <button class="seg-btn ${axis === 'rank' ? 'active' : ''}" onclick="svSetAxis('rank')">順位軸(1位が上)</button>
+            </div>
+          </div>
+        </div>
+        <div class="chart-box">
+          ${chartRes.empty ? '<div style="padding:24px;text-align:center;color:var(--text-muted);">グラフデータがありません</div>' : chartRes.svg}
+          <div class="chart-legend">${legendHtml}</div>
+        </div>
+      </div>
+
+      <div class="sv-card">
+        <div class="sv-card-head"><h2>📋 セット別スコア表</h2></div>
+        <div class="sv-tabs">${setTabsHtml}</div>
+        <div class="table-wrap" style="max-height:none;">
+          <table class="score-table"><thead><tr>${scoreHead}</tr></thead><tbody>${scoreRows}</tbody></table>
+        </div>
+      </div>
+    `;
+  }
+
+  window.svSelectSet = function(idx) {
+    if (!sharedViewState) return;
+    sharedViewState.setIdx = idx;
+    renderSharedViewer();
+  };
+
+  window.svSetScope = function(sc) {
+    if (!sharedViewState) return;
+    sharedViewState.scope = sc;
+    renderSharedViewer();
+  };
+
+  window.svSetAxis = function(ax) {
+    if (!sharedViewState) return;
+    sharedViewState.axis = ax;
+    renderSharedViewer();
+  };
+
+  window.toggleSharedTheme = function() {
+    settings.theme = settings.theme === 'dark' ? 'light' : 'dark';
+    applyTheme();
+    saveSettings();
+    renderSharedViewer();
+  };
+
+  window.exitSharedViewer = function() {
+    sharedViewState = null;
+    history.replaceState(null, '', location.pathname + location.search);
+    toggleAppChromeForSharedViewer(false);
+    renderAll();
+  };
+
+  window.importSharedMatchToApp = function() {
+    if (!sharedViewState) return;
+    const copy = JSON.parse(JSON.stringify(sharedViewState.match));
+    copy.id = 'g_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+    matchesStore.matches.unshift(copy);
+    matchesStore.activeId = copy.id;
+    match = copy;
+    saveMatch();
+    exitSharedViewer();
+    showToast(`「${copy.title}」をアプリに取り込みました`);
+  };
+
+  async function checkHashForSharedViewer() {
+    const hash = location.hash || '';
+    if (!hash.startsWith('#view=')) {
+      if (sharedViewState) {
+        sharedViewState = null;
+        toggleAppChromeForSharedViewer(false);
+        renderAll();
+      }
+      return false;
+    }
+    const token = hash.slice(6);
+    try {
+      const jsonStr = await decompressTokenToText(token);
+      const unpacked = unpackMatchFromShare(JSON.parse(jsonStr));
+      sharedViewState = {
+        match: unpacked.match,
+        mult2: unpacked.mult2,
+        mult4: unpacked.mult4,
+        setIdx: 0,
+        scope: 'all',
+        axis: 'normal'
+      };
+      applyTheme();
+      toggleAppChromeForSharedViewer(true);
+      renderSharedViewer();
+      window.scrollTo(0, 0);
+      return true;
+    } catch (err) {
+      alert('共有URLの読み込みに失敗しました: ' + err.message);
+      toggleAppChromeForSharedViewer(false);
+      renderAll();
+      return false;
+    }
+  }
+
+  window.addEventListener('hashchange', () => { checkHashForSharedViewer(); });
+
   // Initial Render
   renderAll();
+  checkHashForSharedViewer();
 })();
 </script>
 </body>
