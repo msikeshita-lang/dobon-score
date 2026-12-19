@@ -1,0 +1,25 @@
+{
+  "name": "ドボン スコア表",
+  "short_name": "ドボン表",
+  "description": "トランプゲーム「ドボン」専用のスコア集計・グラフ可視化アプリ",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b1a36",
+  "theme_color": "#0b1a36",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
