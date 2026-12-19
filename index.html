@@ -11,7 +11,7 @@
 <link rel="icon" href="./favicon.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
-<title>ドボン スコア表 v0.4</title>
+<title>ドボン スコア表 v0.5</title>
 <style>
   :root {
     --bg: #121418;
@@ -541,8 +541,27 @@
     border-left: 2px solid var(--accent);
     font-weight: 800;
     font-size: 1.12rem;
-    padding: 0 8px;
+    padding: 4px 8px;
     color: var(--text);
+  }
+
+  .total-cell-inner {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    line-height: 1.15;
+  }
+
+  .total-rank-sub {
+    font-size: 0.68rem;
+    font-weight: 700;
+    color: var(--text-muted);
+    margin-top: 2px;
+  }
+
+  .total-rank-sub.is-top {
+    color: var(--gold);
   }
 
   .empty-state {
@@ -1135,7 +1154,7 @@
 <header>
   <div class="brand">
     <h1>ドボン スコア表</h1>
-    <span class="ver-badge">v0.4</span>
+    <span class="ver-badge">v0.5</span>
     <span class="game-title-badge" id="currentGameBadge" onclick="openGamesModal()" title="タップで試合切替"></span>
   </div>
   <div class="toolbar">
@@ -1310,7 +1329,12 @@
       <div class="section-title">通算結果ランキング</div>
       <div class="result-table-wrap" id="resultTableWrap"></div>
     </div>
-    <div class="modal-footer">
+    <div class="modal-footer" style="flex-wrap:wrap; justify-content:space-between;">
+      <div style="display:flex; flex-wrap:wrap; gap:6px;">
+        <button onclick="exportViewerHTML()">🌐 配布用HTML</button>
+        <button onclick="exportResultImage()">🖼️ 結果＆グラフ画像</button>
+        <button onclick="exportSetTableImage()">🖼️ 現在セット表画像</button>
+      </div>
       <button class="primary" onclick="closeModal('resultModal')">閉じる</button>
     </div>
   </div>
@@ -1402,8 +1426,15 @@
         データはブラウザに自動保存されています。別端末への引継ぎやバックアップには以下の出力・復元をご利用ください。
       </p>
 
+      <div class="section-title">配布用ビューアー・画像出力</div>
+      <button class="primary" onclick="exportViewerHTML()">🌐 結果配布用HTML（閲覧専用ビューアー）</button>
+      <div class="io-grid">
+        <button onclick="exportSetTableImage()">🖼️ 現在セット表を画像保存</button>
+        <button onclick="exportResultImage()">🖼️ 結果＆グラフを画像保存</button>
+      </div>
+
       <div class="section-title">CSV出力（Excel対応）</div>
-      <button class="primary" onclick="exportCSV()">📊 スコア表をCSVダウンロード</button>
+      <button onclick="exportCSV()">📊 スコア表をCSVダウンロード</button>
 
       <div class="section-title">試合データ JSON（メンバー・全セット記録）</div>
       <div class="io-grid">
@@ -1457,7 +1488,7 @@
 
 <script>
 (() => {
-  const APP_VERSION = '0.4';
+  const APP_VERSION = '0.5';
   const STORAGE_SETTINGS_KEY = 'dobon_app_settings_v1';
   const STORAGE_MATCH_KEY = 'dobon_app_match_v1';
   const STORAGE_MATCHES_KEY = 'dobon_app_matches_v1';
@@ -1637,14 +1668,18 @@
   }
 
   // ===== Calculations & Stats =====
-  function calcStats(targetMatch = match) {
+  function calcStats(targetMatch = match, setIdxOverride = null) {
+    const targetSetIdx = setIdxOverride !== null ? setIdxOverride : targetMatch.currentSetIdx;
     const setTotals = {};
+    const setPlayed = {};
     const grandTotals = {};
     const stats = {};
     let anyScore = false;
+    let anySetScore = false;
 
     targetMatch.players.forEach(p => {
       setTotals[p.id] = 0;
+      setPlayed[p.id] = 0;
       grandTotals[p.id] = 0;
       stats[p.id] = { dobon: 0, kaeshi: 0, hit2: 0, hit4: 0, played: 0 };
     });
@@ -1661,28 +1696,52 @@
             else if (cell.tag === 'kaeshi') stats[p.id].kaeshi += 1;
             else if (cell.tag === 'hit2') stats[p.id].hit2 += 1;
             else if (cell.tag === 'hit4') stats[p.id].hit4 += 1;
-            if (sIdx === targetMatch.currentSetIdx) {
+            if (sIdx === targetSetIdx) {
+              anySetScore = true;
               setTotals[p.id] += cell.val;
+              setPlayed[p.id] += 1;
             }
           }
         });
       });
     });
 
-    const sorted = [...targetMatch.players].sort((a, b) => grandTotals[a.id] - grandTotals[b.id]);
+    // Grand ranking (exclude players with 0 played rounds overall)
+    const activeAll = targetMatch.players.filter(p => stats[p.id].played > 0)
+      .sort((a, b) => grandTotals[a.id] - grandTotals[b.id]);
+    const inactiveAll = targetMatch.players.filter(p => stats[p.id].played === 0);
+    const sorted = [...activeAll, ...inactiveAll];
     const ranks = {};
-    sorted.forEach((p, idx) => {
-      if (!anyScore) {
-        ranks[p.id] = '-';
-      } else if (idx > 0 && grandTotals[p.id] === grandTotals[sorted[idx - 1].id]) {
-        ranks[p.id] = ranks[sorted[idx - 1].id];
+    activeAll.forEach((p, idx) => {
+      if (idx > 0 && grandTotals[p.id] === grandTotals[activeAll[idx - 1].id]) {
+        ranks[p.id] = ranks[activeAll[idx - 1].id];
       } else {
         ranks[p.id] = idx + 1;
       }
     });
+    inactiveAll.forEach(p => { ranks[p.id] = '-'; });
+    const leaderScore = activeAll.length > 0 ? grandTotals[activeAll[0].id] : 0;
 
-    const leaderScore = sorted.length > 0 ? grandTotals[sorted[0].id] : 0;
-    return { setTotals, grandTotals, ranks, sorted, stats, anyScore, leaderScore };
+    // Current set ranking (exclude players with 0 played rounds in this set)
+    const activeSet = targetMatch.players.filter(p => setPlayed[p.id] > 0)
+      .sort((a, b) => setTotals[a.id] - setTotals[b.id]);
+    const inactiveSet = targetMatch.players.filter(p => setPlayed[p.id] === 0);
+    const setSorted = [...activeSet, ...inactiveSet];
+    const setRanks = {};
+    activeSet.forEach((p, idx) => {
+      if (idx > 0 && setTotals[p.id] === setTotals[activeSet[idx - 1].id]) {
+        setRanks[p.id] = setRanks[activeSet[idx - 1].id];
+      } else {
+        setRanks[p.id] = idx + 1;
+      }
+    });
+    inactiveSet.forEach(p => { setRanks[p.id] = '-'; });
+    const setLeaderScore = activeSet.length > 0 ? setTotals[activeSet[0].id] : 0;
+
+    return {
+      setTotals, setPlayed, setRanks, setSorted, activeSet, anySetScore, setLeaderScore,
+      grandTotals, ranks, sorted, activeAll, stats, anyScore, leaderScore
+    };
   }
 
   // ===== Render Set Bar =====
@@ -1739,7 +1798,7 @@
     showToast('セットを削除しました');
   }
 
-  // ===== Render Realtime Ranking Strip =====
+  // ===== Render Realtime Ranking Strip (Current Set Only) =====
   function renderLiveRanking() {
     const bar = document.getElementById('liveRankBar');
     if (match.players.length === 0) {
@@ -1747,22 +1806,27 @@
       return;
     }
     bar.style.display = 'flex';
-    const { sorted, grandTotals, ranks, anyScore, leaderScore } = calcStats();
+    const curSet = match.sets[match.currentSetIdx];
+    const { activeSet, setTotals, setRanks, anySetScore, setLeaderScore } = calcStats();
 
-    let html = '<span class="live-rank-label">🏅 リアルタイム順位</span>';
-    sorted.forEach(p => {
-      const rk = ranks[p.id];
-      const cls = rk === 1 ? 'r1' : (rk === 2 ? 'r2' : (rk === 3 ? 'r3' : ''));
-      const medal = rk === 1 ? '🥇' : (rk === 2 ? '🥈' : (rk === 3 ? '🥉' : (rk === '-' ? '-' : `${rk}位`)));
-      const diff = grandTotals[p.id] - leaderScore;
-      const diffTxt = !anyScore ? '' : (diff === 0 ? 'TOP' : `+${diff}`);
-      html += `<div class="rank-chip ${cls}">
-        <span class="rank-num">${medal}</span>
-        <span>${escapeHtml(p.name)}</span>
-        <span class="rank-pts">${grandTotals[p.id]}</span>
-        ${diffTxt ? `<span class="rank-diff">(${diffTxt})</span>` : ''}
-      </div>`;
-    });
+    let html = `<span class="live-rank-label">🏅 ${escapeHtml(curSet.name)}順位</span>`;
+    if (!anySetScore || activeSet.length === 0) {
+      html += '<span style="font-size:0.8rem; color:var(--text-muted);">このセットのスコアを入力すると順位が表示されます</span>';
+    } else {
+      activeSet.forEach(p => {
+        const rk = setRanks[p.id];
+        const cls = rk === 1 ? 'r1' : (rk === 2 ? 'r2' : (rk === 3 ? 'r3' : ''));
+        const medal = rk === 1 ? '🥇' : (rk === 2 ? '🥈' : (rk === 3 ? '🥉' : `${rk}位`));
+        const diff = setTotals[p.id] - setLeaderScore;
+        const diffTxt = diff === 0 ? 'TOP' : `+${diff}`;
+        html += `<div class="rank-chip ${cls}">
+          <span class="rank-num">${medal}</span>
+          <span>${escapeHtml(p.name)}</span>
+          <span class="rank-pts">${setTotals[p.id]}</span>
+          <span class="rank-diff">(${diffTxt})</span>
+        </div>`;
+      });
+    }
     bar.innerHTML = html;
   }
 
@@ -1775,7 +1839,7 @@
     }
 
     const curSet = match.sets[match.currentSetIdx];
-    const { setTotals, grandTotals, ranks } = calcStats();
+    const { setTotals, setPlayed, setRanks, grandTotals, ranks, stats } = calcStats();
 
     let html = '<table class="score-table"><thead><tr>';
     html += `<th class="col-player-head">プレイヤー</th>`;
@@ -1787,9 +1851,9 @@
     html += '</tr></thead><tbody>';
 
     match.players.forEach(p => {
-      const rk = ranks[p.id];
-      const rankClass = rk === 1 ? 'rank-pill rank-1' : 'rank-pill';
-      const rankText = rk === '-' ? '-' : `${rk}位`;
+      const srk = setRanks[p.id];
+      const rankClass = srk === 1 ? 'rank-pill rank-1' : 'rank-pill';
+      const rankText = srk === '-' ? '-' : `${srk}位`;
 
       html += '<tr>';
       html += `<th class="col-player" onclick="openPlayersModal()" title="タップで参加者管理">
@@ -1828,8 +1892,13 @@
         html += `<td class="${cls}" onclick="openScoreModal(${match.currentSetIdx}, ${rIdx}, '${p.id}', event)">${content}</td>`;
       });
 
-      html += `<td class="col-subtotal">${setTotals[p.id]}</td>`;
-      html += `<td class="col-total">${grandTotals[p.id]}</td>`;
+      const subDisp = setPlayed[p.id] > 0 ? setTotals[p.id] : '-';
+      const grk = ranks[p.id];
+      const totDisp = stats[p.id].played > 0 ? grandTotals[p.id] : '-';
+      const grkDisp = grk === '-' ? '' : `<span class="total-rank-sub ${grk === 1 ? 'is-top' : ''}">総合${grk}位</span>`;
+
+      html += `<td class="col-subtotal">${subDisp}</td>`;
+      html += `<td class="col-total"><div class="total-cell-inner"><span>${totDisp}</span>${grkDisp}</div></td>`;
       html += '</tr>';
     });
 
@@ -2212,7 +2281,7 @@
       return;
     }
 
-    const { sorted, grandTotals, setTotals, ranks, stats, anyScore, leaderScore } = calcStats();
+    const { sorted, grandTotals, setTotals, setPlayed, ranks, stats, leaderScore } = calcStats();
     let html = `<table class="result-table">
       <thead><tr>
         <th>順位</th>
@@ -2227,16 +2296,17 @@
 
     sorted.forEach(p => {
       const rk = ranks[p.id];
+      const played = stats[p.id].played > 0;
       const medal = rk === 1 ? '🥇 1位' : (rk === 2 ? '🥈 2位' : (rk === 3 ? '🥉 3位' : (rk === '-' ? '-' : `${rk}位`)));
       const diff = grandTotals[p.id] - leaderScore;
-      const diffTxt = !anyScore ? '-' : (diff === 0 ? 'TOP' : `+${diff}`);
+      const diffTxt = !played ? '-' : (diff === 0 ? 'TOP' : `+${diff}`);
       const st = stats[p.id];
       html += `<tr class="${rk === 1 ? 'top-1' : ''}">
         <td><strong>${medal}</strong></td>
         <td class="name-col">${escapeHtml(p.name)}</td>
-        <td><strong>${grandTotals[p.id]}</strong></td>
+        <td><strong>${played ? grandTotals[p.id] : '-'}</strong></td>
         <td>${diffTxt}</td>
-        <td>${setTotals[p.id]}</td>
+        <td>${setPlayed[p.id] > 0 ? setTotals[p.id] : '-'}</td>
         <td style="color:var(--green); font-weight:700;">${st.dobon}</td>
         <td style="color:var(--cyan); font-weight:700;">${st.kaeshi}</td>
         <td>${st.hit2} / ${st.hit4}</td>
@@ -2247,32 +2317,23 @@
     wrap.innerHTML = html;
   }
 
-  function renderChart() {
-    const container = document.getElementById('chartContainer');
-    const legendEl = document.getElementById('chartLegend');
-    if (match.players.length === 0) {
-      container.innerHTML = '<div style="padding:24px; text-align:center; color:var(--text-muted);">データがありません</div>';
-      legendEl.innerHTML = '';
-      return;
-    }
-
-    // Build timeline of rounds with at least one input
+  function buildChartData(targetMatch, scope, axis) {
     const timeline = [];
     const setBoundaries = [];
-    if (chartScope === 'set') {
-      const curSet = match.sets[match.currentSetIdx];
+    if (scope === 'set') {
+      const curSet = targetMatch.sets[targetMatch.currentSetIdx];
       curSet.rounds.forEach((r, idx) => {
-        const hasAny = match.players.some(p => r.scores[p.id] !== null);
+        const hasAny = targetMatch.players.some(p => r.scores[p.id] !== null);
         if (hasAny) timeline.push({ label: `${idx + 1}回`, round: r });
       });
     } else {
       let count = 0;
-      match.sets.forEach((s, sIdx) => {
+      targetMatch.sets.forEach((s, sIdx) => {
         if (sIdx > 0 && count > 0) {
           setBoundaries.push({ xIndex: count, name: s.name });
         }
         s.rounds.forEach((r, rIdx) => {
-          const hasAny = match.players.some(p => r.scores[p.id] !== null);
+          const hasAny = targetMatch.players.some(p => r.scores[p.id] !== null);
           if (hasAny) {
             count++;
             timeline.push({ label: `S${sIdx + 1}-${rIdx + 1}`, round: r });
@@ -2281,29 +2342,29 @@
       });
     }
 
-    if (timeline.length === 0) {
-      container.innerHTML = '<div style="padding:36px 12px; text-align:center; color:var(--text-muted);">スコアを入力すると推移グラフが表示されます</div>';
-      legendEl.innerHTML = '';
-      return;
-    }
+    if (timeline.length === 0) return { svg: '', series: [], empty: true };
 
-    // Cumulative series per player (index 0 = start at 0)
-    const series = match.players.map((p, idx) => {
+    const series = targetMatch.players.map((p, idx) => {
       const pts = [0];
       let acc = 0;
+      let playedCount = 0;
       timeline.forEach(item => {
         const c = item.round.scores[p.id];
         if (c && c.tag !== 'absent' && typeof c.val === 'number') {
           acc += c.val;
+          playedCount++;
         }
         pts.push(acc);
       });
       return {
         player: p,
         color: CHART_COLORS[idx % CHART_COLORS.length],
-        pts
+        pts,
+        playedCount
       };
-    });
+    }).filter(s => s.playedCount > 0);
+
+    if (series.length === 0) return { svg: '', series: [], empty: true };
 
     let minY = 0;
     let maxY = 0;
@@ -2326,7 +2387,7 @@
     const getX = i => pad.left + (steps === 0 ? 0 : (i / steps) * plotW);
     const getY = val => {
       const ratio = (val - minY) / (maxY - minY);
-      return chartAxis === 'normal'
+      return axis === 'normal'
         ? pad.top + (1 - ratio) * plotH
         : pad.top + ratio * plotH;
     };
@@ -2335,40 +2396,35 @@
     const gridColor = cs.getPropertyValue('--border').trim() || '#323a4a';
     const textColor = cs.getPropertyValue('--text-muted').trim() || '#9aa4b5';
 
-    let svg = `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">`;
+    let svg = `<svg class="chart-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">`;
 
-    // Horizontal Grid & Y Labels
     const yTicks = 5;
     for (let i = 0; i <= yTicks; i++) {
       const v = Math.round(minY + ((maxY - minY) * i) / yTicks);
       const y = getY(v);
       svg += `<line x1="${pad.left}" y1="${y}" x2="${W - pad.right}" y2="${y}" stroke="${gridColor}" stroke-width="1" opacity="0.6" />`;
-      svg += `<text x="${pad.left - 8}" y="${y + 4}" fill="${textColor}" font-size="11" text-anchor="end">${v}</text>`;
+      svg += `<text x="${pad.left - 8}" y="${y + 4}" fill="${textColor}" font-size="11" font-family="sans-serif" text-anchor="end">${v}</text>`;
     }
 
-    // Zero Reference Line
     if (minY < 0 && maxY > 0) {
       const y0 = getY(0);
       svg += `<line x1="${pad.left}" y1="${y0}" x2="${W - pad.right}" y2="${y0}" stroke="${textColor}" stroke-width="1.2" stroke-dasharray="4 4" opacity="0.7" />`;
     }
 
-    // Set Boundaries (in All-sets mode)
     setBoundaries.forEach(b => {
       const bx = getX(b.xIndex);
       svg += `<line x1="${bx}" y1="${pad.top}" x2="${bx}" y2="${H - pad.bottom}" stroke="${textColor}" stroke-width="1" stroke-dasharray="3 3" opacity="0.55" />`;
-      svg += `<text x="${bx + 4}" y="${pad.top + 11}" fill="${textColor}" font-size="10">${escapeHtml(b.name)}</text>`;
+      svg += `<text x="${bx + 4}" y="${pad.top + 11}" fill="${textColor}" font-size="10" font-family="sans-serif">${escapeHtml(b.name)}</text>`;
     });
 
-    // X Labels
     const labelStep = Math.max(1, Math.ceil(steps / 10));
-    svg += `<text x="${getX(0)}" y="${H - 10}" fill="${textColor}" font-size="11" text-anchor="middle">開始</text>`;
+    svg += `<text x="${getX(0)}" y="${H - 10}" fill="${textColor}" font-size="11" font-family="sans-serif" text-anchor="middle">開始</text>`;
     for (let i = 1; i <= steps; i++) {
       if (i % labelStep === 0 || i === steps) {
-        svg += `<text x="${getX(i)}" y="${H - 10}" fill="${textColor}" font-size="11" text-anchor="middle">${escapeHtml(timeline[i - 1].label)}</text>`;
+        svg += `<text x="${getX(i)}" y="${H - 10}" fill="${textColor}" font-size="11" font-family="sans-serif" text-anchor="middle">${escapeHtml(timeline[i - 1].label)}</text>`;
       }
     }
 
-    // Series Lines & Points
     series.forEach(s => {
       const d = s.pts.map((v, i) => `${i === 0 ? 'M' : 'L'}${getX(i).toFixed(1)},${getY(v).toFixed(1)}`).join(' ');
       svg += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" />`;
@@ -2381,10 +2437,27 @@
     });
 
     svg += '</svg>';
-    container.innerHTML = svg;
+    return { svg, series, empty: false, width: W, height: H };
+  }
 
-    // Legend
-    legendEl.innerHTML = series.map(s => {
+  function renderChart() {
+    const container = document.getElementById('chartContainer');
+    const legendEl = document.getElementById('chartLegend');
+    if (match.players.length === 0) {
+      container.innerHTML = '<div style="padding:24px; text-align:center; color:var(--text-muted);">データがありません</div>';
+      legendEl.innerHTML = '';
+      return;
+    }
+
+    const res = buildChartData(match, chartScope, chartAxis);
+    if (res.empty) {
+      container.innerHTML = '<div style="padding:36px 12px; text-align:center; color:var(--text-muted);">スコアを入力すると推移グラフが表示されます</div>';
+      legendEl.innerHTML = '';
+      return;
+    }
+
+    container.innerHTML = res.svg;
+    legendEl.innerHTML = res.series.map(s => {
       const lastVal = s.pts[s.pts.length - 1];
       return `<span class="chart-legend-item">
         <i class="chart-swatch" style="background:${s.color}"></i>
@@ -2750,6 +2823,7 @@
         <div class="game-item-actions">
           ${!isActive ? `<button class="small primary" onclick="switchGame('${g.id}')">切替</button>` : ''}
           <button class="small" onclick="renameGame('${g.id}')">名前変更</button>
+          <button class="small" onclick="exportGameHTMLById('${g.id}')">配布HTML</button>
           <button class="small" onclick="exportGameCSVById('${g.id}')">CSV出力</button>
           <button class="small" onclick="exportGameJSONById('${g.id}')">JSON出力</button>
           <button class="small danger" onclick="deleteGame('${g.id}')">削除</button>
@@ -2812,6 +2886,579 @@
   window.exportGameJSONById = function(gid) {
     const found = matchesStore.matches.find(g => g.id === gid);
     if (found) exportMatchJSON(found);
+  };
+
+  window.exportGameHTMLById = function(gid) {
+    const found = matchesStore.matches.find(g => g.id === gid);
+    if (found) exportViewerHTML(found);
+  };
+
+  // ===== Export Standalone Viewer HTML (Read-Only) =====
+  window.exportViewerHTML = function(targetMatch) {
+    const m = (targetMatch && Array.isArray(targetMatch.sets)) ? targetMatch : match;
+    const payload = {
+      match: m,
+      rules: {
+        mult2: settings.mult2,
+        mult4: settings.mult4,
+        theme: settings.theme
+      },
+      exportedAt: formatShortDate(new Date().toISOString()),
+      appVersion: APP_VERSION
+    };
+    const safeJson = JSON.stringify(payload).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
+
+    const viewerHtml = `<!DOCTYPE html>
+<html lang="ja" data-theme="${settings.theme}">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>${escapeHtml(m.title || '試合')} - ドボン結果ビューアー</title>
+<style>
+  :root{--bg:#121418;--bg-elev:#1b1f26;--bg-card:#232833;--border:#323a4a;--text:#eef1f6;--text-muted:#9aa4b5;--accent:#4f8cff;--green:#22c55e;--green-bg:rgba(34,197,94,.16);--cyan:#06b6d4;--cyan-bg:rgba(6,182,212,.18);--orange:#f59e0b;--orange-bg:rgba(245,158,11,.18);--red:#ef4444;--red-bg:rgba(239,68,68,.22);--gold:#fbbf24;--hi100-bg:rgba(234,179,8,.28);--hi100-text:#fde047;--hi150-bg:rgba(249,115,22,.34);--hi150-text:#fdba74;--hi200-bg:rgba(239,68,68,.42);--hi200-text:#fecaca;}
+  [data-theme="light"]{--bg:#f3f5f9;--bg-elev:#fff;--bg-card:#f8fafc;--border:#d5dce6;--text:#1a202c;--text-muted:#5a6578;--accent:#2563eb;--green:#15803d;--green-bg:rgba(22,163,74,.14);--cyan:#0e7490;--cyan-bg:rgba(6,182,212,.14);--orange:#b45309;--orange-bg:rgba(245,158,11,.16);--red:#b91c1c;--red-bg:rgba(239,68,68,.14);--gold:#d97706;--hi100-bg:#fef08a;--hi100-text:#854d0e;--hi150-bg:#fed7aa;--hi150-text:#9a3412;--hi200-bg:#fecaca;--hi200-text:#991b1b;}
+  *{box-sizing:border-box;}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Kaku Gothic ProN","Yu Gothic UI",sans-serif;background:var(--bg);color:var(--text);padding:14px;max-width:1100px;margin-inline:auto;}
+  header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid var(--border);}
+  h1{margin:0;font-size:1.25rem;}
+  .meta{font-size:.8rem;color:var(--text-muted);margin-top:3px;}
+  button{font-family:inherit;font-size:.84rem;font-weight:600;color:var(--text);background:var(--bg-card);border:1px solid var(--border);border-radius:8px;padding:7px 12px;cursor:pointer;}
+  button.active{background:var(--accent);border-color:var(--accent);color:#fff;}
+  .card{background:var(--bg-elev);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:14px;}
+  h2{margin:0 0 10px;font-size:1rem;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;}
+  .tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;}
+  .tbl-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:8px;}
+  table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:.9rem;}
+  th,td{border-right:1px solid var(--border);border-bottom:1px solid var(--border);padding:8px 8px;text-align:center;white-space:nowrap;}
+  th{background:var(--bg-card);color:var(--text-muted);font-size:.82rem;}
+  th:last-child,td:last-child{border-right:none;}
+  tr:last-child td,tr:last-child th{border-bottom:none;}
+  .name-col{text-align:left;font-weight:700;background:var(--bg-card);position:sticky;left:0;}
+  .tag-dobon{background:var(--green-bg);color:var(--green);font-weight:700;}
+  .tag-kaeshi{background:var(--cyan-bg);color:var(--cyan);font-weight:700;}
+  .tag-hit2{background:var(--orange-bg);color:var(--orange);font-weight:700;}
+  .tag-hit4{background:var(--red-bg);color:var(--red);font-weight:700;}
+  .tag-absent{color:var(--text-muted);opacity:.45;}
+  .hi-100{background:var(--hi100-bg)!important;color:var(--hi100-text)!important;font-weight:700;}
+  .hi-150{background:var(--hi150-bg)!important;color:var(--hi150-text)!important;font-weight:700;}
+  .hi-200{background:var(--hi200-bg)!important;color:var(--hi200-text)!important;font-weight:700;}
+  .sub-tag{display:block;font-size:.66rem;opacity:.9;}
+  .rank-pill{display:inline-block;padding:1px 6px;border-radius:999px;font-size:.72rem;border:1px solid var(--border);margin-right:6px;}
+  .rank-1{border-color:var(--gold);color:var(--gold);background:rgba(251,191,36,.16);}
+  .top-row td{background:rgba(251,191,36,.1);}
+  .ctrl{display:flex;flex-wrap:wrap;gap:6px;}
+  .legend{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px;font-size:.82rem;}
+  .swatch{display:inline-block;width:12px;height:4px;border-radius:2px;margin-right:4px;vertical-align:middle;}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>🃏 ${escapeHtml(m.title || '試合')}（結果ビューアー）</h1>
+    <div class="meta">出力日時: ${escapeHtml(payload.exportedAt)} ｜ 閲覧専用ファイル（ドボン スコア表 v${APP_VERSION}）</div>
+  </div>
+  <button id="themeBtn" onclick="toggleTheme()">☀️ テーマ切替</button>
+</header>
+
+<div class="card">
+  <h2>🏆 通算結果ランキング</h2>
+  <div class="tbl-wrap" id="rankTbl"></div>
+</div>
+
+<div class="card">
+  <h2>
+    <span>📈 スコア推移グラフ</span>
+    <span class="ctrl">
+      <button id="scSet" class="active" onclick="setScope('set')">選択中セット</button>
+      <button id="scAll" onclick="setScope('all')">全セット通算</button>
+      <button id="axNorm" class="active" onclick="setAxis('normal')">通常軸</button>
+      <button id="axRank" onclick="setAxis('rank')">順位軸(1位が上)</button>
+    </span>
+  </h2>
+  <div id="chartBox"></div>
+  <div class="legend" id="chartLeg"></div>
+</div>
+
+<div class="card">
+  <h2>📋 セット別スコア表</h2>
+  <div class="tabs" id="setTabs"></div>
+  <div class="tbl-wrap" id="scoreTbl"></div>
+</div>
+
+<script>
+const DATA = ${safeJson};
+const COLORS = ['#4f8cff','#22c55e','#f59e0b','#ef4444','#a855f7','#06b6d4','#ec4899','#84cc16','#f97316','#14b8a6','#eab308','#6366f1'];
+let curSetIdx = Math.min(DATA.match.currentSetIdx || 0, DATA.match.sets.length - 1);
+let scope = 'all', axis = 'normal';
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const tagLbl = t => t==='dobon'?'ドボン':t==='kaeshi'?'返し':t==='hit2'?'×'+DATA.rules.mult2+'被弾':t==='hit4'?'×'+DATA.rules.mult4+'被弾':t==='zero'?'0枚':'';
+
+function calc(sIdx){
+  const m = DATA.match, st={}, sp={}, gt={}, stats={};
+  m.players.forEach(p=>{st[p.id]=0;sp[p.id]=0;gt[p.id]=0;stats[p.id]={dobon:0,kaeshi:0,hit2:0,hit4:0,played:0};});
+  m.sets.forEach((s,i)=>s.rounds.forEach(r=>m.players.forEach(p=>{
+    const c=r.scores[p.id];
+    if(c&&c.tag!=='absent'&&typeof c.val==='number'){
+      gt[p.id]+=c.val; stats[p.id].played++;
+      if(c.tag==='dobon')stats[p.id].dobon++; else if(c.tag==='kaeshi')stats[p.id].kaeshi++;
+      else if(c.tag==='hit2')stats[p.id].hit2++; else if(c.tag==='hit4')stats[p.id].hit4++;
+      if(i===sIdx){st[p.id]+=c.val; sp[p.id]++;}
+    }
+  })));
+  const actAll=m.players.filter(p=>stats[p.id].played>0).sort((a,b)=>gt[a.id]-gt[b.id]);
+  const inAll=m.players.filter(p=>stats[p.id].played===0);
+  const ranks={}; actAll.forEach((p,i)=>{ranks[p.id]=(i>0&&gt[p.id]===gt[actAll[i-1].id])?ranks[actAll[i-1].id]:i+1;});
+  inAll.forEach(p=>{ranks[p.id]='-';});
+  const actSet=m.players.filter(p=>sp[p.id]>0).sort((a,b)=>st[a.id]-st[b.id]);
+  const setRanks={}; actSet.forEach((p,i)=>{setRanks[p.id]=(i>0&&st[p.id]===st[actSet[i-1].id])?setRanks[actSet[i-1].id]:i+1;});
+  m.players.filter(p=>sp[p.id]===0).forEach(p=>{setRanks[p.id]='-';});
+  return {st,sp,gt,stats,sorted:[...actAll,...inAll],ranks,setRanks,leader:actAll.length?gt[actAll[0].id]:0};
+}
+
+function render(){
+  const m=DATA.match, c=calc(curSetIdx);
+  let rh='<table><thead><tr><th>順位</th><th style="text-align:left">プレイヤー</th><th>通算点</th><th>1位差</th><th>ドボン</th><th>返し</th><th>被弾(×'+DATA.rules.mult2+'/×'+DATA.rules.mult4+')</th></tr></thead><tbody>';
+  c.sorted.forEach(p=>{
+    const rk=c.ranks[p.id], pl=c.stats[p.id].played>0, med=rk===1?'🥇 1位':rk===2?'🥈 2位':rk===3?'🥉 3位':rk==='-'?'-':rk+'位';
+    const df=!pl?'-':(c.gt[p.id]-c.leader===0?'TOP':'+'+(c.gt[p.id]-c.leader));
+    rh+='<tr class="'+(rk===1?'top-row':'')+'"><td><strong>'+med+'</strong></td><td style="text-align:left;font-weight:700">'+esc(p.name)+'</td><td><strong>'+(pl?c.gt[p.id]:'-')+'</strong></td><td>'+df+'</td><td style="color:var(--green);font-weight:700">'+c.stats[p.id].dobon+'</td><td style="color:var(--cyan);font-weight:700">'+c.stats[p.id].kaeshi+'</td><td>'+c.stats[p.id].hit2+' / '+c.stats[p.id].hit4+'</td></tr>';
+  });
+  document.getElementById('rankTbl').innerHTML=rh+'</tbody></table>';
+
+  document.getElementById('setTabs').innerHTML=m.sets.map((s,i)=>'<button class="'+(i===curSetIdx?'active':'')+'" onclick="curSetIdx='+i+';render()">'+esc(s.name)+'</button>').join('');
+  const s=m.sets[curSetIdx];
+  let sh='<table><thead><tr><th class="name-col">プレイヤー（セット順位）</th>'+s.rounds.map((_,i)=>'<th>'+(i+1)+'回</th>').join('')+'<th>小計</th><th>通算</th></tr></thead><tbody>';
+  m.players.forEach(p=>{
+    const sr=c.setRanks[p.id], gr=c.ranks[p.id];
+    sh+='<tr><th class="name-col"><span class="rank-pill '+(sr===1?'rank-1':'')+'">'+(sr==='-'?'-':sr+'位')+'</span>'+esc(p.name)+'</th>';
+    s.rounds.forEach(r=>{
+      const cell=r.scores[p.id];
+      if(!cell){sh+='<td style="opacity:.3">・</td>';}
+      else if(cell.tag==='absent'){sh+='<td class="tag-absent">-<span class="sub-tag">不参加</span></td>';}
+      else{
+        let cls='tag-'+(cell.tag||'normal');
+        if(cell.val>=200)cls+=' hi-200'; else if(cell.val>=150)cls+=' hi-150'; else if(cell.val>=100)cls+=' hi-100';
+        const tl=tagLbl(cell.tag);
+        sh+='<td class="'+cls+'">'+cell.val+(tl?'<span class="sub-tag">'+tl+'</span>':'')+'</td>';
+      }
+    });
+    sh+='<td style="font-weight:700">'+(c.sp[p.id]>0?c.st[p.id]:'-')+'</td><td style="font-weight:800">'+(c.stats[p.id].played>0?c.gt[p.id]:'-')+(gr!=='-'?'<span class="sub-tag">総合'+gr+'位</span>':'')+'</td></tr>';
+  });
+  document.getElementById('scoreTbl').innerHTML=sh+'</tbody></table>';
+  renderChart();
+}
+
+function renderChart(){
+  const m=DATA.match, tl=[], bnd=[];
+  if(scope==='set'){
+    m.sets[curSetIdx].rounds.forEach((r,i)=>{if(m.players.some(p=>r.scores[p.id]!==null))tl.push({l:(i+1)+'回',r});});
+  }else{
+    let cnt=0;
+    m.sets.forEach((s,si)=>{if(si>0&&cnt>0)bnd.push({x:cnt,n:s.name}); s.rounds.forEach((r,ri)=>{if(m.players.some(p=>r.scores[p.id]!==null)){cnt++;tl.push({l:'S'+(si+1)+'-'+(ri+1),r});}});});
+  }
+  const ser=m.players.map((p,i)=>{const pts=[0];let a=0,pc=0;tl.forEach(t=>{const c=t.r.scores[p.id];if(c&&c.tag!=='absent'&&typeof c.val==='number'){a+=c.val;pc++;}pts.push(a);});return {p,col:COLORS[i%COLORS.length],pts,pc};}).filter(x=>x.pc>0);
+  if(!tl.length||!ser.length){document.getElementById('chartBox').innerHTML='<div style="padding:20px;text-align:center;color:var(--text-muted)">グラフデータなし</div>';document.getElementById('chartLeg').innerHTML='';return;}
+  let mn=0,mx=0;ser.forEach(s=>s.pts.forEach(v=>{if(v<mn)mn=v;if(v>mx)mx=v;}));
+  if(mn===mx){mn-=10;mx+=10;} const py=Math.max(10,Math.ceil((mx-mn)*.12)); mn-=py; mx+=py;
+  const W=740,H=290,pd={t:20,r:20,b:30,l:48},pw=W-pd.l-pd.r,ph=H-pd.t-pd.b,st=tl.length;
+  const gx=i=>pd.l+(i/st)*pw, gy=v=>{const r=(v-mn)/(mx-mn);return axis==='normal'?pd.t+(1-r)*ph:pd.t+r*ph;};
+  const cs=getComputedStyle(document.documentElement), gc=cs.getPropertyValue('--border').trim(), tc=cs.getPropertyValue('--text-muted').trim();
+  let svg='<svg style="width:100%;height:auto;display:block" viewBox="0 0 '+W+' '+H+'" xmlns="http://www.w3.org/2000/svg">';
+  for(let i=0;i<=5;i++){const v=Math.round(mn+(mx-mn)*i/5),y=gy(v);svg+='<line x1="'+pd.l+'" y1="'+y+'" x2="'+(W-pd.r)+'" y2="'+y+'" stroke="'+gc+'" opacity=".6"/><text x="'+(pd.l-6)+'" y="'+(y+4)+'" fill="'+tc+'" font-size="11" text-anchor="end">'+v+'</text>';}
+  bnd.forEach(b=>{const x=gx(b.x);svg+='<line x1="'+x+'" y1="'+pd.t+'" x2="'+x+'" y2="'+(H-pd.b)+'" stroke="'+tc+'" stroke-dasharray="3 3" opacity=".5"/>';});
+  const ls=Math.max(1,Math.ceil(st/10));
+  svg+='<text x="'+gx(0)+'" y="'+(H-8)+'" fill="'+tc+'" font-size="11" text-anchor="middle">開始</text>';
+  for(let i=1;i<=st;i++)if(i%ls===0||i===st)svg+='<text x="'+gx(i)+'" y="'+(H-8)+'" fill="'+tc+'" font-size="11" text-anchor="middle">'+esc(tl[i-1].l)+'</text>';
+  ser.forEach(s=>{svg+='<path d="'+s.pts.map((v,i)=>(i?'L':'M')+gx(i).toFixed(1)+','+gy(v).toFixed(1)).join(' ')+'" fill="none" stroke="'+s.col+'" stroke-width="2.5"/>';});
+  document.getElementById('chartBox').innerHTML=svg+'</svg>';
+  document.getElementById('chartLeg').innerHTML=ser.map(s=>'<span><i class="swatch" style="background:'+s.col+'"></i>'+esc(s.p.name)+' ('+s.pts[s.pts.length-1]+')</span>').join('');
+}
+function setScope(v){scope=v;document.getElementById('scSet').classList.toggle('active',v==='set');document.getElementById('scAll').classList.toggle('active',v==='all');renderChart();}
+function setAxis(v){axis=v;document.getElementById('axNorm').classList.toggle('active',v==='normal');document.getElementById('axRank').classList.toggle('active',v==='rank');renderChart();}
+function toggleTheme(){const cur=document.documentElement.getAttribute('data-theme');document.documentElement.setAttribute('data-theme',cur==='dark'?'light':'dark');renderChart();}
+document.getElementById('scSet').classList.remove('active'); document.getElementById('scAll').classList.add('active');
+render();
+<\/script>
+</body>
+</html>`;
+
+    downloadFile(viewerHtml, `dobon_viewer_${safeFilePart(m.title)}_${timestampStr()}.html`, 'text/html;charset=utf-8');
+    showToast(`「${m.title}」の配布用HTMLを出力しました`);
+  };
+
+  // ===== Export PNG Images (Set Table / Result + Chart) =====
+  function getThemePalette() {
+    const cs = getComputedStyle(document.documentElement);
+    const v = name => cs.getPropertyValue(name).trim();
+    return {
+      bg: v('--bg'), elev: v('--bg-elev'), card: v('--bg-card'), border: v('--border'),
+      text: v('--text'), muted: v('--text-muted'), accent: v('--accent'),
+      green: v('--green'), greenBg: v('--green-bg'), cyan: v('--cyan'), cyanBg: v('--cyan-bg'),
+      orange: v('--orange'), orangeBg: v('--orange-bg'), red: v('--red'), redBg: v('--red-bg'),
+      gold: v('--gold'),
+      hi100Bg: v('--hi100-bg'), hi100Txt: v('--hi100-text'),
+      hi150Bg: v('--hi150-bg'), hi150Txt: v('--hi150-text'),
+      hi200Bg: v('--hi200-bg'), hi200Txt: v('--hi200-text')
+    };
+  }
+
+  function downloadCanvasPng(canvas, filename) {
+    const a = document.createElement('a');
+    a.href = canvas.toDataURL('image/png');
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+
+  window.exportSetTableImage = function() {
+    if (match.players.length === 0) {
+      showToast('参加者がいません');
+      return;
+    }
+    const curSet = match.sets[match.currentSetIdx];
+    const { setTotals, setPlayed, setRanks, grandTotals, ranks, stats } = calcStats();
+    const pal = getThemePalette();
+    const roundsCount = curSet.rounds.length;
+
+    const pad = 24;
+    const headerH = 58;
+    const nameW = 180;
+    const cellW = 74;
+    const subW = 76;
+    const totW = 86;
+    const headRowH = 38;
+    const rowH = 48;
+
+    const W = pad * 2 + nameW + roundsCount * cellW + subW + totW;
+    const H = pad * 2 + headerH + headRowH + match.players.length * rowH + 16;
+
+    const scale = 2;
+    const canvas = document.createElement('canvas');
+    canvas.width = W * scale;
+    canvas.height = H * scale;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(scale, scale);
+
+    ctx.fillStyle = pal.bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // Title
+    ctx.fillStyle = pal.text;
+    ctx.font = 'bold 20px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`${match.title || '試合'} - ${curSet.name}`, pad, pad + 18);
+
+    ctx.fillStyle = pal.muted;
+    ctx.font = '12px sans-serif';
+    ctx.fillText(`出力: ${formatShortDate(new Date().toISOString())}  ※左の順位は${curSet.name}順位 / 右端下段は総合順位`, pad, pad + 40);
+
+    const startY = pad + headerH;
+    const tableW = W - pad * 2;
+
+    // Header row
+    ctx.fillStyle = pal.card;
+    ctx.fillRect(pad, startY, tableW, headRowH);
+
+    ctx.strokeStyle = pal.border;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(pad, startY, tableW, headRowH + match.players.length * rowH);
+
+    ctx.fillStyle = pal.muted;
+    ctx.font = 'bold 13px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('プレイヤー（セット順位）', pad + 10, startY + headRowH / 2);
+
+    ctx.textAlign = 'center';
+    for (let i = 0; i < roundsCount; i++) {
+      const cx = pad + nameW + i * cellW + cellW / 2;
+      ctx.fillText(`${i + 1}回`, cx, startY + headRowH / 2);
+    }
+    ctx.fillStyle = pal.text;
+    ctx.fillText('小計', pad + nameW + roundsCount * cellW + subW / 2, startY + headRowH / 2);
+    ctx.fillStyle = pal.accent;
+    ctx.fillText('通算', pad + nameW + roundsCount * cellW + subW + totW / 2, startY + headRowH / 2);
+
+    // Player rows
+    match.players.forEach((p, idx) => {
+      const y = startY + headRowH + idx * rowH;
+
+      // Row bg
+      ctx.fillStyle = pal.elev;
+      ctx.fillRect(pad, y, tableW, rowH);
+
+      // Player column
+      ctx.fillStyle = pal.card;
+      ctx.fillRect(pad, y, nameW, rowH);
+
+      const srk = setRanks[p.id];
+      const rkTxt = srk === '-' ? '-' : `${srk}位`;
+      ctx.fillStyle = srk === 1 ? pal.gold : pal.muted;
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(rkTxt, pad + 10, y + rowH / 2);
+
+      ctx.fillStyle = pal.text;
+      ctx.font = 'bold 14px sans-serif';
+      const dispName = p.name.length > 9 ? p.name.slice(0, 9) + '…' : p.name;
+      ctx.fillText(dispName, pad + 48, y + rowH / 2);
+
+      // Score cells
+      curSet.rounds.forEach((r, rIdx) => {
+        const x = pad + nameW + rIdx * cellW;
+        const c = r.scores[p.id];
+        let bg = null;
+        let fg = pal.text;
+        let mainTxt = '・';
+        let subTxt = '';
+
+        if (!c) {
+          fg = pal.muted;
+        } else if (c.tag === 'absent') {
+          mainTxt = '-';
+          subTxt = '不参加';
+          fg = pal.muted;
+        } else {
+          mainTxt = String(c.val);
+          subTxt = getTagLabel(c.tag);
+          if (c.tag === 'dobon') { bg = pal.greenBg; fg = pal.green; }
+          else if (c.tag === 'kaeshi') { bg = pal.cyanBg; fg = pal.cyan; }
+          else if (c.tag === 'hit2') { bg = pal.orangeBg; fg = pal.orange; }
+          else if (c.tag === 'hit4') { bg = pal.redBg; fg = pal.red; }
+          if (typeof c.val === 'number') {
+            if (c.val >= 200) { bg = pal.hi200Bg; fg = pal.hi200Txt; }
+            else if (c.val >= 150) { bg = pal.hi150Bg; fg = pal.hi150Txt; }
+            else if (c.val >= 100) { bg = pal.hi100Bg; fg = pal.hi100Txt; }
+          }
+        }
+
+        if (bg) {
+          ctx.fillStyle = bg;
+          ctx.fillRect(x, y, cellW, rowH);
+        }
+
+        ctx.fillStyle = fg;
+        ctx.textAlign = 'center';
+        if (subTxt) {
+          ctx.font = 'bold 15px sans-serif';
+          ctx.fillText(mainTxt, x + cellW / 2, y + rowH / 2 - 7);
+          ctx.font = 'bold 10px sans-serif';
+          ctx.fillText(subTxt, x + cellW / 2, y + rowH / 2 + 11);
+        } else {
+          ctx.font = 'bold 15px sans-serif';
+          ctx.fillText(mainTxt, x + cellW / 2, y + rowH / 2);
+        }
+      });
+
+      // Subtotal
+      const subX = pad + nameW + roundsCount * cellW;
+      ctx.fillStyle = pal.card;
+      ctx.fillRect(subX, y, subW, rowH);
+      ctx.fillStyle = pal.text;
+      ctx.font = 'bold 15px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(setPlayed[p.id] > 0 ? String(setTotals[p.id]) : '-', subX + subW / 2, y + rowH / 2);
+
+      // Grand Total + Overall Rank
+      const totX = subX + subW;
+      ctx.fillStyle = pal.elev;
+      ctx.fillRect(totX, y, totW, rowH);
+      const grk = ranks[p.id];
+      const totDisp = stats[p.id].played > 0 ? String(grandTotals[p.id]) : '-';
+      ctx.fillStyle = pal.text;
+      ctx.font = 'bold 16px sans-serif';
+      ctx.fillText(totDisp, totX + totW / 2, grk === '-' ? y + rowH / 2 : y + rowH / 2 - 7);
+      if (grk !== '-') {
+        ctx.fillStyle = grk === 1 ? pal.gold : pal.muted;
+        ctx.font = 'bold 10px sans-serif';
+        ctx.fillText(`総合${grk}位`, totX + totW / 2, y + rowH / 2 + 11);
+      }
+
+      // Horizontal border
+      ctx.strokeStyle = pal.border;
+      ctx.beginPath();
+      ctx.moveTo(pad, y);
+      ctx.lineTo(pad + tableW, y);
+      ctx.stroke();
+    });
+
+    // Vertical grid lines
+    ctx.strokeStyle = pal.border;
+    for (let i = 0; i <= roundsCount; i++) {
+      const vx = pad + nameW + i * cellW;
+      ctx.beginPath();
+      ctx.moveTo(vx, startY);
+      ctx.lineTo(vx, startY + headRowH + match.players.length * rowH);
+      ctx.stroke();
+    }
+    const totLineX = pad + nameW + roundsCount * cellW + subW;
+    ctx.strokeStyle = pal.accent;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(totLineX, startY);
+    ctx.lineTo(totLineX, startY + headRowH + match.players.length * rowH);
+    ctx.stroke();
+
+    downloadCanvasPng(canvas, `dobon_${safeFilePart(match.title)}_${safeFilePart(curSet.name)}_${timestampStr()}.png`);
+    showToast(`${curSet.name}のスコア表画像を保存しました`);
+  };
+
+  window.exportResultImage = function() {
+    if (match.players.length === 0) {
+      showToast('参加者がいません');
+      return;
+    }
+    const { sorted, grandTotals, setTotals, setPlayed, ranks, stats, leaderScore } = calcStats();
+    const pal = getThemePalette();
+    const chartRes = buildChartData(match, chartScope, chartAxis);
+
+    const pad = 24;
+    const W = 820;
+    const headerH = 56;
+    const chartBoxH = chartRes.empty ? 0 : 356;
+    const tblHeaderH = 36;
+    const rowH = 40;
+    const tblH = tblHeaderH + sorted.length * rowH;
+    const H = pad * 2 + headerH + (chartBoxH ? chartBoxH + 18 : 0) + 28 + tblH + 12;
+
+    const drawAll = (chartImg) => {
+      const scale = 2;
+      const canvas = document.createElement('canvas');
+      canvas.width = W * scale;
+      canvas.height = H * scale;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(scale, scale);
+
+      ctx.fillStyle = pal.bg;
+      ctx.fillRect(0, 0, W, H);
+
+      // Header
+      ctx.fillStyle = pal.text;
+      ctx.font = 'bold 21px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`🏆 ${match.title || '試合'} - 結果ランキング＆推移`, pad, pad + 18);
+
+      const scopeLbl = chartScope === 'all' ? '全セット通算' : match.sets[match.currentSetIdx].name;
+      const axisLbl = chartAxis === 'rank' ? '順位軸(1位が上)' : '通常軸';
+      ctx.fillStyle = pal.muted;
+      ctx.font = '12px sans-serif';
+      ctx.fillText(`出力: ${formatShortDate(new Date().toISOString())} ｜ グラフ: ${scopeLbl} / ${axisLbl}`, pad, pad + 40);
+
+      let curY = pad + headerH;
+
+      // Chart section
+      if (chartImg && !chartRes.empty) {
+        ctx.fillStyle = pal.card;
+        ctx.fillRect(pad, curY, W - pad * 2, chartBoxH);
+        ctx.strokeStyle = pal.border;
+        ctx.strokeRect(pad, curY, W - pad * 2, chartBoxH);
+        ctx.drawImage(chartImg, pad + 16, curY + 8, 740, 310);
+
+        // Legend inside chart box
+        let lx = pad + 18;
+        const ly = curY + 336;
+        ctx.font = 'bold 12px sans-serif';
+        ctx.textAlign = 'left';
+        chartRes.series.forEach(s => {
+          const label = `${s.player.name} (${s.pts[s.pts.length - 1]})`;
+          const tw = ctx.measureText(label).width;
+          if (lx + tw + 26 > W - pad) return;
+          ctx.fillStyle = s.color;
+          ctx.fillRect(lx, ly - 2, 12, 4);
+          ctx.fillStyle = pal.text;
+          ctx.fillText(label, lx + 16, ly);
+          lx += tw + 30;
+        });
+
+        curY += chartBoxH + 18;
+      }
+
+      // Ranking Table Title
+      ctx.fillStyle = pal.muted;
+      ctx.font = 'bold 13px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('通算結果ランキング', pad, curY + 12);
+      curY += 28;
+
+      const cols = [
+        { label: '順位', w: 76, align: 'center' },
+        { label: 'プレイヤー', w: 204, align: 'left' },
+        { label: '通算点', w: 90, align: 'center' },
+        { label: '1位差', w: 84, align: 'center' },
+        { label: '現在セット', w: 96, align: 'center' },
+        { label: 'ドボン', w: 70, align: 'center' },
+        { label: '返し', w: 64, align: 'center' },
+        { label: `被弾(×${settings.mult2}/×${settings.mult4})`, w: 88, align: 'center' }
+      ];
+      const tblW = cols.reduce((a, c) => a + c.w, 0);
+
+      // Table Header
+      ctx.fillStyle = pal.card;
+      ctx.fillRect(pad, curY, tblW, tblHeaderH);
+      ctx.strokeStyle = pal.border;
+      ctx.strokeRect(pad, curY, tblW, tblH);
+
+      let cx = pad;
+      ctx.fillStyle = pal.muted;
+      ctx.font = 'bold 12px sans-serif';
+      cols.forEach(col => {
+        ctx.textAlign = col.align;
+        ctx.fillText(col.label, col.align === 'left' ? cx + 10 : cx + col.w / 2, curY + tblHeaderH / 2);
+        cx += col.w;
+      });
+
+      // Table Rows
+      sorted.forEach((p, idx) => {
+        const y = curY + tblHeaderH + idx * rowH;
+        const rk = ranks[p.id];
+        const played = stats[p.id].played > 0;
+        ctx.fillStyle = rk === 1 ? 'rgba(251, 191, 36, 0.12)' : pal.elev;
+        ctx.fillRect(pad, y, tblW, rowH);
+
+        ctx.strokeStyle = pal.border;
+        ctx.beginPath();
+        ctx.moveTo(pad, y);
+        ctx.lineTo(pad + tblW, y);
+        ctx.stroke();
+
+        const diff = grandTotals[p.id] - leaderScore;
+        const diffTxt = !played ? '-' : (diff === 0 ? 'TOP' : `+${diff}`);
+        const rkTxt = rk === '-' ? '-' : `${rk}位`;
+        const vals = [
+          { t: rkTxt, col: rk === 1 ? pal.gold : pal.text, bold: true },
+          { t: p.name.length > 12 ? p.name.slice(0, 12) + '…' : p.name, col: pal.text, bold: true },
+          { t: played ? String(grandTotals[p.id]) : '-', col: pal.text, bold: true },
+          { t: diffTxt, col: pal.muted, bold: false },
+          { t: setPlayed[p.id] > 0 ? String(setTotals[p.id]) : '-', col: pal.text, bold: false },
+          { t: String(stats[p.id].dobon), col: pal.green, bold: true },
+          { t: String(stats[p.id].kaeshi), col: pal.cyan, bold: true },
+          { t: `${stats[p.id].hit2} / ${stats[p.id].hit4}`, col: pal.text, bold: false }
+        ];
+
+        let rx = pad;
+        vals.forEach((v, ci) => {
+          ctx.fillStyle = v.col;
+          ctx.font = (v.bold ? 'bold ' : '') + '14px sans-serif';
+          ctx.textAlign = cols[ci].align;
+          ctx.fillText(v.t, cols[ci].align === 'left' ? rx + 10 : rx + cols[ci].w / 2, y + rowH / 2);
+          rx += cols[ci].w;
+        });
+      });
+
+      downloadCanvasPng(canvas, `dobon_result_${safeFilePart(match.title)}_${timestampStr()}.png`);
+      showToast('結果表＆グラフの画像を保存しました');
+    };
+
+    if (chartRes.empty) {
+      drawAll(null);
+    } else {
+      const img = new Image();
+      img.onload = () => drawAll(img);
+      img.onerror = () => drawAll(null);
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(chartRes.svg);
+    }
   };
 
   window.deleteGame = function(gid) {

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dobon-score-cache-v0.4';
+const CACHE_NAME = 'dobon-score-cache-v0.5';
 const ASSETS = [
   './',
   './index.html',
